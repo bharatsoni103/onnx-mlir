@@ -6,6 +6,45 @@
 //===----------------------------------------------------------------------===//
 
 //===----------------------------------------------------------------------===//
+/// AMDQuarkBFPQuantizeDequantizeOp: rounding_mode must be one of Quark's
+/// three documented modes
+//===----------------------------------------------------------------------===//
+
+// Test: rounding_mode 0 (round half away from zero) is the canonical MX6 mode
+func.func @test_bfp_qdq_rounding_mode_0_ok(%arg0: tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16> {
+  %0 = "onnx.AMDQuarkBFPQuantizeDequantizeOp"(%arg0) {axis = 1 : si64, bfp_method = "to_bfp_prime", bit_width = 13 : si64, block_size = 16 : si64, rounding_mode = 0 : si64, sub_block_shift_bits = 1 : si64, sub_block_size = 2 : si64} : (tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16>
+  return %0 : tensor<1x16x8x8xbf16>
+}
+
+// -----
+
+// Test: rounding_mode 2 (round half to even) is the legacy Quark recipe mode
+func.func @test_bfp_qdq_rounding_mode_2_ok(%arg0: tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16> {
+  %0 = "onnx.AMDQuarkBFPQuantizeDequantizeOp"(%arg0) {axis = 1 : si64, bfp_method = "to_bfp_prime", bit_width = 13 : si64, block_size = 16 : si64, rounding_mode = 2 : si64, sub_block_shift_bits = 1 : si64, sub_block_size = 2 : si64} : (tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16>
+  return %0 : tensor<1x16x8x8xbf16>
+}
+
+// -----
+
+// Test: rounding_mode 3 is not a documented Quark mode
+func.func @test_bfp_qdq_rounding_mode_3_invalid(%arg0: tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16> {
+  // expected-error @+1 {{'onnx.AMDQuarkBFPQuantizeDequantizeOp' op invalid rounding_mode attribute value: 3. Supported values are 0 for rounding half away from zero, 1 for rounding half upward and 2 for rounding half to even.}}
+  %0 = "onnx.AMDQuarkBFPQuantizeDequantizeOp"(%arg0) {axis = 1 : si64, bfp_method = "to_bfp_prime", bit_width = 13 : si64, block_size = 16 : si64, rounding_mode = 3 : si64, sub_block_shift_bits = 1 : si64, sub_block_size = 2 : si64} : (tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16>
+  return %0 : tensor<1x16x8x8xbf16>
+}
+
+// -----
+
+// Test: negative rounding_mode is rejected
+func.func @test_bfp_qdq_rounding_mode_negative_invalid(%arg0: tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16> {
+  // expected-error @+1 {{'onnx.AMDQuarkBFPQuantizeDequantizeOp' op invalid rounding_mode attribute value: -1.}}
+  %0 = "onnx.AMDQuarkBFPQuantizeDequantizeOp"(%arg0) {axis = 1 : si64, bfp_method = "to_bfp_prime", bit_width = 13 : si64, block_size = 16 : si64, rounding_mode = -1 : si64, sub_block_shift_bits = 1 : si64, sub_block_size = 2 : si64} : (tensor<1x16x8x8xbf16>) -> tensor<1x16x8x8xbf16>
+  return %0 : tensor<1x16x8x8xbf16>
+}
+
+// -----
+
+//===----------------------------------------------------------------------===//
 /// AMDQuarkExtendedQuantizeLinearOp: zero_point type must match result type
 //===----------------------------------------------------------------------===//
 

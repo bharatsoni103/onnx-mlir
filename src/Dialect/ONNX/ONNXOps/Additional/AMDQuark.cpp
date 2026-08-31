@@ -33,7 +33,7 @@ LogicalResult AMDQuarkBFPQuantizeDequantizeOp::verify() {
                        ". Supported values are 'to_bfp' and 'to_bfp_prime'.");
   }
   const int64_t roundingMode = getRoundingMode();
-  if (roundingMode < 0 || roundingMode > 3) {
+  if (roundingMode < 0 || roundingMode > 2) {
     return emitOpError(
         "invalid rounding_mode attribute value: " +
         std::to_string(roundingMode) +
@@ -53,15 +53,33 @@ LogicalResult AMDQuarkBFPQuantizeDequantizeOp::verify() {
 }
 
 namespace {
+/// Attribute set identifying one of the block-floating-point formats that the
+/// compiler has kernels for. Every field has to match exactly, except
+/// `rounding_modes`, which lists all rounding modes accepted for the format.
 struct KnownConfig {
   StringRef method;
   int64_t axis;
   int64_t bit_width;
   int64_t block_size;
-  int64_t rounding_mode;
+  ArrayRef<int64_t> rounding_modes;
   int64_t sub_block_size;
   int64_t sub_block_shift_bits;
 };
+
+/// Quark's published recipe pins rounding_mode to 2 for BFP16, MX4 and MX9.
+constexpr int64_t quarkRecipeRoundingModes[] = {2};
+
+/// Rounding modes accepted for MX6.
+///
+/// The AIE MX conversion rounds ties away from zero
+/// (`aie::rounding_mode::symmetric_inf`), which is Quark's rounding_mode 0.
+/// Mode 0 is therefore the canonical MX6 configuration and the only one whose
+/// standalone ONNX Runtime output is a bit-exact hardware reference at MX
+/// midpoints. Mode 2 (round half to even) stays accepted because it is what
+/// Quark's published MX6 recipe prescribes and models quantized that way are
+/// already deployed; rejecting it here would silently demote their
+/// convolutions to bf16 instead.
+constexpr int64_t mx6RoundingModes[] = {0, 2};
 
 [[nodiscard]] bool isKnownConfig(AMDQuarkBFPQuantizeDequantizeOp *op,
     const KnownConfig &config, bool ignoreAxis) {
@@ -76,7 +94,7 @@ struct KnownConfig {
     return false;
   if (op->getBlockSize() != config.block_size)
     return false;
-  if (op->getRoundingMode() != config.rounding_mode)
+  if (!llvm::is_contained(config.rounding_modes, op->getRoundingMode()))
     return false;
   if (op->getBfpMethod() == "to_bfp_prime") {
     if (op->getSubBlockSize() != config.sub_block_size)
@@ -89,16 +107,20 @@ struct KnownConfig {
 } // namespace
 
 bool AMDQuarkBFPQuantizeDequantizeOp::isBFP16(bool ignoreAxis) {
-  return isKnownConfig(this, {"to_bfp", 1, 16, 8, 2, 0, 0}, ignoreAxis);
+  return isKnownConfig(
+      this, {"to_bfp", 1, 16, 8, quarkRecipeRoundingModes, 0, 0}, ignoreAxis);
 }
 bool AMDQuarkBFPQuantizeDequantizeOp::isMX4(bool ignoreAxis) {
-  return isKnownConfig(this, {"to_bfp_prime", 1, 11, 16, 2, 2, 1}, ignoreAxis);
+  return isKnownConfig(this,
+      {"to_bfp_prime", 1, 11, 16, quarkRecipeRoundingModes, 2, 1}, ignoreAxis);
 }
 bool AMDQuarkBFPQuantizeDequantizeOp::isMX6(bool ignoreAxis) {
-  return isKnownConfig(this, {"to_bfp_prime", 1, 13, 16, 2, 2, 1}, ignoreAxis);
+  return isKnownConfig(
+      this, {"to_bfp_prime", 1, 13, 16, mx6RoundingModes, 2, 1}, ignoreAxis);
 }
 bool AMDQuarkBFPQuantizeDequantizeOp::isMX9(bool ignoreAxis) {
-  return isKnownConfig(this, {"to_bfp_prime", 1, 16, 16, 2, 2, 1}, ignoreAxis);
+  return isKnownConfig(this,
+      {"to_bfp_prime", 1, 16, 16, quarkRecipeRoundingModes, 2, 1}, ignoreAxis);
 }
 
 std::optional<int64_t> AMDQuarkBFPQuantizeDequantizeOp::getNormalizedAxis() {
